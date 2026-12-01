@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Science Screen Helper</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0b1220; color: #e5e7eb; }
+    main { width: min(760px, calc(100% - 28px)); margin: 36px auto; }
+    .panel { background: #121c2e; border: 1px solid #26354d; border-radius: 18px; padding: 22px; }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    p { color: #aebbd0; line-height: 1.55; }
+    .muted { font-size: 13px; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
+    button { border: 0; border-radius: 11px; padding: 13px 15px; font-weight: 700; cursor: pointer; background: #2563eb; color: white; }
+    button.secondary { background: #26354d; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    #read { grid-column: 1 / -1; background: #0f9f78; }
+    #status { min-height: 24px; color: #93c5fd; margin: 12px 0; white-space: pre-wrap; }
+    video { display: block; width: 100%; max-height: 340px; object-fit: contain; background: #050914; border-radius: 12px; margin-top: 14px; }
+    #result { white-space: pre-wrap; line-height: 1.65; background: #0b1424; border-radius: 12px; padding: 16px; margin-top: 16px; min-height: 70px; }
+    label { display: block; margin-top: 16px; font-weight: 650; }
+    input { width: 100%; margin-top: 8px; border: 1px solid #34445e; border-radius: 10px; padding: 12px; background: #0b1424; color: white; }
+    @media (max-width: 520px) { .actions { grid-template-columns: 1fr; } #read { grid-column: auto; } }
+  </style>
+</head>
+<body>
+<main>
+  <section class="panel">
+    <h1>🔬 Science Screen Helper</h1>
+    <p>Share the browser tab containing your science question. When you're ready, press <b>Read current screen</b> to capture one frame and get a step-by-step explanation.</p>
+
+    <label for="workerUrl">Cloudflare Worker URL</label>
+    <input id="workerUrl" type="url" placeholder="https://your-worker-name.your-subdomain.workers.dev">
+
+    <div class="actions">
+      <button id="share">Share screen</button>
+      <button id="stop" class="secondary" disabled>Stop sharing</button>
+      <button id="read" disabled>Read current screen</button>
+    </div>
+
+    <div id="status" role="status">Not sharing. Enter your Worker URL, then press Share screen.</div>
+    <video id="preview" autoplay playsinline muted></video>
+    <h2>Explanation</h2>
+    <div id="result">Your explanation will appear here.</div>
+    <p class="muted">Privacy: the page only captures a single frame when you press the read button. It does not continuously record. Stop sharing at any time. Only share content you are allowed to share.</p>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let stream = null;
+
+  function setStatus(message) { $("status").textContent = message; }
+
+  async function startSharing() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      setStatus("Screen sharing is unavailable in this browser or page. Open the HTTPS GitHub Pages address in Chrome.");
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 5 },
+        audio: false
+      });
+      $("preview").srcObject = stream;
+      $("read").disabled = false;
+      $("stop").disabled = false;
+      setStatus("Screen sharing is active. Show the question, then press Read current screen.");
+      stream.getVideoTracks()[0].addEventListener("ended", stopSharing);
+    } catch (error) {
+      setStatus("Could not start screen sharing: " + error.name + " — " + error.message);
+    }
+  }
+
+  function stopSharing() {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    $("preview").srcObject = null;
+    $("read").disabled = true;
+    $("stop").disabled = true;
+    setStatus("Screen sharing stopped.");
+  }
+
+  async function readScreen() {
+    const workerUrl = $("workerUrl").value.trim();
+    if (!workerUrl) { setStatus("Enter your Cloudflare Worker URL first."); return; }
+    if (!stream) { setStatus("Share your screen first."); return; }
+
+    const video = $("preview");
+    if (!video.videoWidth) { setStatus("The screen preview is still loading. Try again in a moment."); return; }
+
+    $("read").disabled = true;
+    $("result").textContent = "";
+    setStatus("Capturing the current frame and asking the science tutor...");
+
+    try {
+      const maxWidth = 1600;
+      const scale = Math.min(1, maxWidth / video.videoWidth);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL("image/jpeg", 0.82);
+
+      const response = await fetch(workerUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image })
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || ("Request failed with HTTP " + response.status));
+      $("result").textContent = data.answer || "No explanation was returned.";
+      setStatus("Done. The capture was a single frame; press Read current screen again for another question.");
+    } catch (error) {
+      setStatus("Error: " + error.message);
+    } finally {
+      $("read").disabled = false;
+    }
+  }
+
+  $("share").addEventListener("click", startSharing);
+  $("stop").addEventListener("click", stopSharing);
+  $("read").addEventListener("click", readScreen);
+})();
+</script>
+</body>
+</html>
