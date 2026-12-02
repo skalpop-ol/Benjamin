@@ -113,22 +113,26 @@
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || ("Request failed with HTTP " + response.status));
-     const fullAnswer = data.answer || "No explanation was returned.";
+
+      const fullAnswer = data.answer || "No explanation was returned.";
 
 $("result").textContent = fullAnswer;
 
-// Extract only the suggested answer
 const match = fullAnswer.match(
-  /(?:suggested answer|recommended answer)\s*:?\s*([\s\S]*)/i
+  /<COPY_START>([\s\S]*?)<COPY_END>/i
 );
 
-const answerToCopy = match ? match[1].trim() : fullAnswer;
+if (match) {
+  const answerToCopy = match[1].trim();
 
-try {
-  await navigator.clipboard.writeText(answerToCopy);
-  setStatus("Done! Suggested answer copied to clipboard. Press Ctrl + V to paste.");
-} catch (error) {
-  setStatus("Answer generated, but automatic copying failed.");
+  try {
+    await navigator.clipboard.writeText(answerToCopy);
+    setStatus("Done! Only the suggested answer was copied. Press Ctrl + V.");
+  } catch (error) {
+    setStatus("Copy failed. Your answer is still displayed above.");
+  }
+} else {
+  setStatus("Answer received, but the suggested answer markers were missing. Nothing copied.");
 }
     } catch (error) {
       setStatus("Error: " + error.message);
